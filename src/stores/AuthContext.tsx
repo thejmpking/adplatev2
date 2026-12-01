@@ -2,10 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   adminApi,
   authApi,
-  clearSessionTokens,
   hasSessionToken,
   onSessionExpired,
-  setSessionTokens,
+  restoreSession,
+  setSessionToken,
   type AuthStatusResponse,
 } from '../services/api.ts';
 import type { UserProfile } from '../types/index.ts';
@@ -48,17 +48,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await adminApi.getMe();
       setProfile(me);
       setAuthError(null);
-    } catch {
-      clearSessionTokens();
-      setProfile(null);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to refresh your profile');
     }
   }, []);
 
   useEffect(() => {
     let active = true;
     async function init() {
-      await loadStatus();
-      if (active) setLoading(false);
+      const status = loadStatus();
+      try {
+        const session = await restoreSession();
+        if (active && session) setProfile(session.user);
+      } catch (err) {
+        if (active) setAuthError(err instanceof Error ? err.message : 'Unable to restore your session');
+      } finally {
+        await status;
+        if (active) setLoading(false);
+      }
     }
     void init();
     return () => {
@@ -75,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       const session = await authApi.login({ email, password });
-      setSessionTokens(session.accessToken, session.refreshToken);
+      setSessionToken(session.accessToken);
       setProfile(session.user);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Invalid email ID or password');
@@ -87,7 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       const session = await authApi.setup({ email, password, displayName });
-      setSessionTokens(session.accessToken, session.refreshToken);
+      setSessionToken(session.accessToken);
       setProfile(session.user);
       setAuthStatus({ initialized: true, envConfigured: false });
     } catch (err) {
@@ -97,14 +104,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    try {
-      if (hasSessionToken()) {
-        await adminApi.logoutLog().catch(() => {});
-      }
-    } finally {
-      clearSessionTokens();
-      setProfile(null);
-    }
+    await authApi.logout();
+    setProfile(null);
+    setAuthError(null);
   }, []);
 
   return (

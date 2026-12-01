@@ -47,6 +47,14 @@ export function ProfilePage() {
     },
   });
 
+  const logoutMutation = useMutation({
+    mutationFn: logout,
+    onError: (err) => {
+      setSavedNotice(null);
+      setErrorNotice(err instanceof Error ? err.message : 'Unable to sign out. Try again.');
+    },
+  });
+
   if (!profile) return null;
 
   return (
@@ -120,11 +128,12 @@ export function ProfilePage() {
 
             <button
               type="button"
-              onClick={() => void logout()}
+              disabled={logoutMutation.isPending}
+              onClick={() => logoutMutation.mutate()}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <span>{logoutMutation.isPending ? 'Signing Out...' : 'Sign Out'}</span>
             </button>
           </div>
         </div>

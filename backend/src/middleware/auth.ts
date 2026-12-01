@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { db } from '../../../src/db/index.ts';
 import { users } from '../../../src/db/schema.ts';
 
+export const ADMIN_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 const ADMIN_TOKEN_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 const PLAYER_SECRET = process.env.PLAYER_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 
@@ -73,8 +75,10 @@ function verifyHmacToken<T extends { exp?: number; scope?: string }>(
   }
 }
 
-export function issueAdminTokens(user: { id: number; uid: string; email: string; role: string }) {
-  const accessToken = signHmacToken(
+type AdminTokenUser = { id: number; uid: string; email: string; role: string };
+
+export function issueAdminAccessToken(user: AdminTokenUser): string {
+  return signHmacToken(
     {
       sub: user.id,
       uid: user.uid,
@@ -85,18 +89,20 @@ export function issueAdminTokens(user: { id: number; uid: string; email: string;
     },
     ADMIN_TOKEN_SECRET
   );
+}
 
+export function issueAdminTokens(user: AdminTokenUser) {
   const refreshToken = signHmacToken(
     {
       sub: user.id,
       uid: user.uid,
       scope: 'admin-refresh',
-      exp: Date.now() + 1000 * 60 * 60 * 24 * 7, // 7 days
+      exp: Date.now() + ADMIN_REFRESH_TTL_MS,
     },
     ADMIN_TOKEN_SECRET
   );
 
-  return { accessToken, refreshToken };
+  return { accessToken: issueAdminAccessToken(user), refreshToken };
 }
 
 export function verifyRefreshToken(token: string): { sub: number; uid: string } | null {

@@ -1,11 +1,13 @@
 import crypto from 'crypto';
-import { Router } from 'express';
+import { Router, type CookieOptions, type Request, type Response } from 'express';
 import { eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../../../src/db/index.ts';
 import { playbackLogs, users } from '../../../../src/db/schema.ts';
 import {
+  ADMIN_REFRESH_TTL_MS,
   hashPassword,
+  issueAdminAccessToken,
   issueAdminTokens,
   requireAuth,
   timingSafeStringMatch,
@@ -16,6 +18,35 @@ import {
 import { validateBody } from '../../middleware/validate.ts';
 
 export const authRouter = Router();
+
+const REFRESH_COOKIE = 'adplate_refresh';
+
+function usesSessionCookie(req: Request): boolean {
+  return req.get('X-Adplate-Session') === 'cookie';
+}
+
+function refreshCookieOptions(req: Request): CookieOptions {
+  return {
+    httpOnly: true,
+    secure: req.secure || process.env.VERCEL === '1',
+    sameSite: 'lax',
+    path: '/api/v1/auth',
+  };
+}
+
+function readRefreshCookie(req: Request): string | undefined {
+  // Session tokens consist only of URL-safe base64 characters and a period.
+  return req.get('Cookie')?.match(/(?:^|;\s*)adplate_refresh=([a-zA-Z0-9_.-]+)(?:;|$)/)?.[1];
+}
+
+authRouter.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const fetchSite = req.get('Sec-Fetch-Site');
+  if (usesSessionCookie(req) && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    return res.status(403).json({ success: false, error: 'A same-origin session request is required' });
+  }
+  next();
+});
 
 const setupSchema = z.object({
   email: z.string().trim().email('Valid email ID is required').max(160),
@@ -51,6 +82,18 @@ function sanitizeUser(u: typeof users.$inferSelect) {
     avatarUrl: u.avatarUrl,
     createdAt: u.createdAt,
   };
+}
+
+function sendLoginSession(req: Request, res: Response, user: typeof users.$inferSelect, status = 200) {
+  const { accessToken, refreshToken } = issueAdminTokens(user);
+  const profile = sanitizeUser(user);
+
+  if (usesSessionCookie(req)) {
+    res.cookie(REFRESH_COOKIE, refreshToken, { ...refreshCookieOptions(req), maxAge: ADMIN_REFRESH_TTL_MS });
+    return res.status(status).json({ success: true, data: { accessToken, user: profile } });
+  }
+
+  return res.status(status).json({ success: true, data: { accessToken, refreshToken, user: profile } });
 }
 
 // Public status check: determines whether to show first-run admin setup or login form
@@ -145,14 +188,7 @@ authRouter.post('/setup', validateBody(setupSchema), async (req, res) => {
       });
     }
 
-    const tokens = issueAdminTokens(createdUser);
-    return res.status(201).json({
-      success: true,
-      data: {
-        ...tokens,
-        user: sanitizeUser(createdUser),
-      },
-    });
+    return sendLoginSession(req, res, createdUser, 201);
   } catch (err) {
     console.error('Admin setup failed:', err);
     return res.status(500).json({ success: false, error: 'Failed to create admin account' });
@@ -190,14 +226,7 @@ authRouter.post('/login', validateBody(loginSchema), async (req, res) => {
         userRow = inserted[0];
       }
 
-      const tokens = issueAdminTokens(userRow);
-      return res.json({
-        success: true,
-        data: {
-          ...tokens,
-          user: sanitizeUser(userRow),
-        },
-      });
+      return sendLoginSession(req, res, userRow);
     }
 
     // Standard PostgreSQL scrypt password verification
@@ -207,32 +236,32 @@ authRouter.post('/login', validateBody(loginSchema), async (req, res) => {
       return res.status(401).json({ success: false, error: 'Invalid email ID or password' });
     }
 
-    const tokens = issueAdminTokens(userRow);
-    return res.json({
-      success: true,
-      data: {
-        ...tokens,
-        user: sanitizeUser(userRow),
-      },
-    });
+    return sendLoginSession(req, res, userRow);
   } catch (err) {
     console.error('Login failed:', err);
     return res.status(500).json({ success: false, error: 'Sign in failed' });
   }
 });
 
-authRouter.post('/refresh', validateBody(refreshSchema), async (req, res) => {
-  const verified = verifyRefreshToken(req.body.refreshToken);
+const validateRefreshBody = validateBody(refreshSchema);
+authRouter.post('/refresh', (req, res, next) => {
+  if (usesSessionCookie(req)) return next();
+  return validateRefreshBody(req, res, next);
+}, async (req, res) => {
+  const cookieSession = usesSessionCookie(req);
+  const refreshToken = cookieSession ? readRefreshCookie(req) : req.body.refreshToken;
+  const verified = refreshToken ? verifyRefreshToken(refreshToken) : null;
   if (!verified) {
     return res.status(401).json({ success: false, error: 'Invalid or expired refresh token' });
   }
   try {
     const rows = await db.select().from(users).where(eq(users.id, verified.sub)).limit(1);
     const userRow = rows[0];
-    if (!userRow) {
+    if (!userRow || userRow.uid !== verified.uid) {
       return res.status(401).json({ success: false, error: 'Account not found' });
     }
-    const tokens = issueAdminTokens(userRow);
+    // Keep the cookie from sign-in so an in-flight refresh cannot restore it after logout.
+    const tokens = cookieSession ? { accessToken: issueAdminAccessToken(userRow) } : issueAdminTokens(userRow);
     return res.json({
       success: true,
       data: {
@@ -317,7 +346,10 @@ authRouter.put(
   }
 );
 
-authRouter.post('/logout', requireAuth, async (req: AuthRequest, res) => {
+authRouter.post('/logout', (req, res, next) => {
+  if (usesSessionCookie(req)) res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(req));
+  next();
+}, requireAuth, async (req: AuthRequest, res) => {
   try {
     await db.insert(playbackLogs).values({
       advertisementName: 'Session',

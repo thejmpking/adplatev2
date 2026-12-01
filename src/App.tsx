@@ -45,30 +45,28 @@ function AdminGuard() {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            {/* Dedicated Fullscreen TV Display Player */}
-            <Route path="/display" element={<DisplayPlayerPage />} />
+      <BrowserRouter>
+        <Routes>
+          {/* Dedicated Fullscreen TV Display Player */}
+          <Route path="/display" element={<DisplayPlayerPage />} />
 
-            {/* Protected Admin Console */}
-            <Route path="/" element={<AdminGuard />}>
-              <Route index element={<DashboardPage />} />
-              <Route path="advertisements" element={<AdvertisementsPage />} />
-              <Route path="advertisements/new" element={<AdDesignerPage />} />
-              <Route path="advertisements/:id" element={<AdDesignerPage />} />
-              <Route path="brands" element={<BrandsPage />} />
-              <Route path="playlist" element={<PlaylistPage />} />
-              <Route path="preview" element={<DisplayPreviewPage />} />
-              <Route path="settings" element={<GlobalSettingsPage />} />
-              <Route path="logs" element={<ActivityLogsPage />} />
-              <Route path="profile" element={<ProfilePage />} />
-            </Route>
+          {/* Protected Admin Console */}
+          <Route path="/" element={<AuthProvider><AdminGuard /></AuthProvider>}>
+            <Route index element={<DashboardPage />} />
+            <Route path="advertisements" element={<AdvertisementsPage />} />
+            <Route path="advertisements/new" element={<AdDesignerPage />} />
+            <Route path="advertisements/:id" element={<AdDesignerPage />} />
+            <Route path="brands" element={<BrandsPage />} />
+            <Route path="playlist" element={<PlaylistPage />} />
+            <Route path="preview" element={<DisplayPreviewPage />} />
+            <Route path="settings" element={<GlobalSettingsPage />} />
+            <Route path="logs" element={<ActivityLogsPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+          </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }

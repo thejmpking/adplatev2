@@ -10,54 +10,67 @@ import type {
   UserProfile,
 } from '../types/index.ts';
 
-// Keep auth tokens strictly in JS memory (never in localStorage or sessionStorage)
+// The access token stays in memory. The server keeps the refresh token in an HttpOnly cookie.
 let inMemoryAccessToken: string | null = null;
-let inMemoryRefreshToken: string | null = null;
+let sessionVersion = 0;
+let pendingRefresh: Promise<AuthSessionResponse | null> | null = null;
 const sessionEvents = new EventTarget();
+const cookieSessionHeaders = { 'X-Adplate-Session': 'cookie' };
 
 export function onSessionExpired(listener: () => void) {
   sessionEvents.addEventListener('expired', listener);
   return () => sessionEvents.removeEventListener('expired', listener);
 }
 
-export function setSessionTokens(accessToken: string, refreshToken: string) {
+export function setSessionToken(accessToken: string) {
   inMemoryAccessToken = accessToken;
-  inMemoryRefreshToken = refreshToken;
+  sessionVersion += 1;
 }
 
-export function clearSessionTokens() {
+export function clearSessionToken() {
   inMemoryAccessToken = null;
-  inMemoryRefreshToken = null;
+  sessionVersion += 1;
 }
 
 export function hasSessionToken(): boolean {
   return Boolean(inMemoryAccessToken);
 }
 
-async function tryRefreshSession(): Promise<boolean> {
-  const refreshToken = inMemoryRefreshToken;
-  if (!refreshToken) return false;
-  try {
-    const res = await fetch('/api/v1/auth/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (inMemoryRefreshToken !== refreshToken) return hasSessionToken();
+async function refreshSession(version: number): Promise<AuthSessionResponse | null> {
+  const res = await fetch('/api/v1/auth/refresh', {
+    method: 'POST',
+    headers: cookieSessionHeaders,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (version !== sessionVersion) return null;
 
-    if (!res.ok || !json.success || !json.data?.accessToken) {
-      if (res.status === 401) {
-        clearSessionTokens();
-        sessionEvents.dispatchEvent(new Event('expired'));
-      }
-      return false;
+  if (res.status === 401) {
+    if (hasSessionToken()) {
+      clearSessionToken();
+      sessionEvents.dispatchEvent(new Event('expired'));
     }
-    setSessionTokens(json.data.accessToken, json.data.refreshToken);
-    return true;
-  } catch {
-    return false;
+    return null;
   }
+  if (!res.ok || !json.success || !json.data?.accessToken) {
+    throw new Error(json.error || 'Unable to restore your session');
+  }
+
+  const session = json.data as AuthSessionResponse;
+  setSessionToken(session.accessToken);
+  return session;
+}
+
+export function restoreSession(): Promise<AuthSessionResponse | null> {
+  pendingRefresh ??= refreshSession(sessionVersion).finally(() => {
+    pendingRefresh = null;
+  });
+  return pendingRefresh;
+}
+
+async function tryRefreshSession(requestToken: string): Promise<boolean> {
+  // Another request may already have refreshed the access token.
+  if (inMemoryAccessToken !== requestToken) return hasSessionToken();
+  return Boolean(await restoreSession().catch(() => null));
 }
 
 async function resizeMediaForUpload(file: File): Promise<File | null> {
@@ -83,21 +96,22 @@ async function resizeMediaForUpload(file: File): Promise<File | null> {
 }
 
 async function apiRequest<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
-  if (!inMemoryAccessToken) {
+  const requestToken = inMemoryAccessToken;
+  if (!requestToken) {
     throw new Error('Authentication required');
   }
 
   const res = await fetch(`/api/v1${path}`, {
     ...options,
     headers: {
-      Authorization: `Bearer ${inMemoryAccessToken}`,
+      Authorization: `Bearer ${requestToken}`,
       'Content-Type': 'application/json',
       ...(options.headers || {}),
     },
   });
 
-  if (res.status === 401 && !retried && inMemoryRefreshToken) {
-    const refreshed = await tryRefreshSession();
+  if (res.status === 401 && !retried) {
+    const refreshed = await tryRefreshSession(requestToken);
     if (refreshed) {
       return apiRequest<T>(path, options, true);
     }
@@ -112,7 +126,6 @@ async function apiRequest<T>(path: string, options: RequestInit = {}, retried = 
 
 export interface AuthSessionResponse {
   accessToken: string;
-  refreshToken: string;
   user: UserProfile;
 }
 
@@ -138,7 +151,7 @@ export const authApi = {
   }): Promise<AuthSessionResponse> => {
     const res = await fetch('/api/v1/auth/setup', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...cookieSessionHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const json = await res.json().catch(() => ({}));
@@ -151,7 +164,7 @@ export const authApi = {
   login: async (payload: { email: string; password: string }): Promise<AuthSessionResponse> => {
     const res = await fetch('/api/v1/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...cookieSessionHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const json = await res.json().catch(() => ({}));
@@ -159,6 +172,14 @@ export const authApi = {
       throw new Error(json.error || 'Invalid email ID or password');
     }
     return json.data as AuthSessionResponse;
+  },
+  logout: async () => {
+    const headers = new Headers(cookieSessionHeaders);
+    if (inMemoryAccessToken) headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
+    const res = await fetch('/api/v1/auth/logout', { method: 'POST', headers });
+    // The server clears the cookie even if the access token has expired.
+    if (!res.ok && res.status !== 401) throw new Error('Unable to sign out. Try again.');
+    clearSessionToken();
   },
 };
 
@@ -175,7 +196,6 @@ export const adminApi = {
       method: 'PUT',
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
-  logoutLog: () => apiRequest<void>('/auth/logout', { method: 'POST' }),
 
   // Dashboard & Logs
   getDashboardStats: () => apiRequest<DashboardStats>('/dashboard/stats'),
@@ -254,15 +274,18 @@ export const adminApi = {
       const body = new FormData();
       body.append('file', image);
 
-      const send = () => fetch('/api/v1/media/upload', {
+      const requestToken = inMemoryAccessToken;
+      if (!requestToken) throw new Error('Authentication required');
+
+      const send = (token: string) => fetch('/api/v1/media/upload', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${inMemoryAccessToken}` },
+        headers: { Authorization: `Bearer ${token}` },
         body,
       });
 
-      const result = await send();
-      if (result.status === 401 && inMemoryRefreshToken && await tryRefreshSession()) {
-        return send();
+      const result = await send(requestToken);
+      if (result.status === 401 && await tryRefreshSession(requestToken) && inMemoryAccessToken) {
+        return send(inMemoryAccessToken);
       }
       return result;
     };
