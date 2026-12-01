@@ -1,0 +1,8 @@
+{
+  "name": "TV Ad Manager",
+  "description": "Retail digital signage & television advertisement management system with designer, templates, playlist scheduling, and offline-capable 16:9 TV player.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

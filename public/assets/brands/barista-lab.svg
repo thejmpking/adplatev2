@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 56" fill="none">
+  <rect x="2" y="8" width="40" height="40" rx="8" fill="#0F172A"/>
+  <path d="M14 36V20h10.5c3.6 0 6 2 6 5 0 2.1-1.2 3.6-3 4.2 2.2.6 3.7 2.3 3.7 4.6 0 3.3-2.6 5.2-6.5 5.2H14zm4.4-9.8h5.3c1.6 0 2.6-.8 2.6-2s-1-2-2.6-2h-5.3v4zm0 6.3h5.8c1.7 0 2.8-.8 2.8-2.2s-1.1-2.2-2.8-2.2h-5.8v4.4z" fill="#F8FAFC"/>
+  <text x="54" y="36" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-weight="700" font-size="24" letter-spacing="-0.03em" fill="#0F172A">BARISTA LAB</text>
+</svg>
