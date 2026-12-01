@@ -4,6 +4,7 @@ import {
   authApi,
   clearSessionTokens,
   hasSessionToken,
+  onSessionExpired,
   setSessionTokens,
   type AuthStatusResponse,
 } from '../services/api.ts';
@@ -64,6 +65,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [loadStatus]);
+
+  useEffect(() => onSessionExpired(() => {
+    setProfile(null);
+    setAuthError('Your session expired. Sign in again.');
+  }), []);
 
   const login = useCallback(async (email: string, password: string) => {
     setAuthError(null);

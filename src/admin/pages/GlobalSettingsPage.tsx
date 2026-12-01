@@ -13,7 +13,7 @@ export function GlobalSettingsPage() {
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const { data: settings, isLoading } = useQuery({
+  const { data: settings, error, isFetching, refetch } = useQuery({
     queryKey: ['settings'],
     queryFn: adminApi.getSettings,
   });
@@ -85,8 +85,31 @@ export function GlobalSettingsPage() {
     void queryClient.invalidateQueries({ queryKey: ['ticker'] });
   };
 
-  if (isLoading || !form) {
-    return <div className="h-96 bg-white border border-slate-200 rounded-xl animate-pulse" />;
+  if (!form && error) {
+    return (
+      <div className="rounded-xl border border-red-200 bg-white p-6">
+        <h1 className="text-lg font-semibold text-slate-900">Global Display Settings</h1>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700">
+          <p role="alert">{error.message}</p>
+          <button
+            type="button"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+            className="rounded-lg bg-red-50 px-3 py-1.5 font-medium hover:bg-red-100 disabled:opacity-50"
+          >
+            {isFetching ? 'Retrying…' : 'Retry'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!form) {
+    return (
+      <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white" role="status">
+        <span className="sr-only">Loading global display settings</span>
+      </div>
+    );
   }
 
   return (

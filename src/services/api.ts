@@ -13,6 +13,12 @@ import type {
 // Keep auth tokens strictly in JS memory (never in localStorage or sessionStorage)
 let inMemoryAccessToken: string | null = null;
 let inMemoryRefreshToken: string | null = null;
+const sessionEvents = new EventTarget();
+
+export function onSessionExpired(listener: () => void) {
+  sessionEvents.addEventListener('expired', listener);
+  return () => sessionEvents.removeEventListener('expired', listener);
+}
 
 export function setSessionTokens(accessToken: string, refreshToken: string) {
   inMemoryAccessToken = accessToken;
@@ -29,16 +35,22 @@ export function hasSessionToken(): boolean {
 }
 
 async function tryRefreshSession(): Promise<boolean> {
-  if (!inMemoryRefreshToken) return false;
+  const refreshToken = inMemoryRefreshToken;
+  if (!refreshToken) return false;
   try {
     const res = await fetch('/api/v1/auth/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: inMemoryRefreshToken }),
+      body: JSON.stringify({ refreshToken }),
     });
     const json = await res.json().catch(() => ({}));
+    if (inMemoryRefreshToken !== refreshToken) return hasSessionToken();
+
     if (!res.ok || !json.success || !json.data?.accessToken) {
-      clearSessionTokens();
+      if (res.status === 401) {
+        clearSessionTokens();
+        sessionEvents.dispatchEvent(new Event('expired'));
+      }
       return false;
     }
     setSessionTokens(json.data.accessToken, json.data.refreshToken);
