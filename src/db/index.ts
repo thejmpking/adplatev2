@@ -6,8 +6,30 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
-const getSupabaseConnectionString = () =>
-  process.env.SUPABASE_DB_URL?.trim() || process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim() || '';
+function getSupabaseConnectionString(): string {
+  const connectionString =
+    process.env.SUPABASE_DB_URL?.trim() ||
+    process.env.DATABASE_URL?.trim() ||
+    process.env.POSTGRES_URL?.trim() ||
+    '';
+
+  if (!connectionString || process.env.VERCEL !== '1') {
+    return connectionString;
+  }
+
+  const connection = new URL(connectionString);
+  const projectRef = 'nruegnenmltgoxwtaodj';
+  if (connection.hostname !== `db.${projectRef}.supabase.co`) {
+    return connectionString;
+  }
+
+  // This project's direct endpoint is IPv6-only. Its shared pooler keeps the
+  // configured credentials in Vercel and accepts connections over IPv4.
+  connection.hostname = 'aws-1-ap-northeast-1.pooler.supabase.com';
+  connection.port = '6543';
+  connection.username = `${connection.username}.${projectRef}`;
+  return connection.href;
+}
 
 export const databaseProvider = getSupabaseConnectionString() ? 'supabase' : 'cloudsql-fallback';
 
