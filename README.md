@@ -1,46 +1,45 @@
 # TV Ad Manager
 
-Full-stack digital signage and television advertisement management system with an Admin Console, Advertisement Designer (Classic & Modern templates), GSAP Animation Engine, Global Company Logo & Promotional Ticker, Playlist Scheduler, and Offline-Capable 16:9 Fullscreen TV Display Player (`/display`).
+Full-stack digital signage and television advertisement management system with an Admin Console, Advertisement Designer (Classic, Modern, and Colorful Banner templates), GSAP Animation Engine, Global Company Logo & Promotional Ticker, Playlist Scheduler, and Offline-Capable 16:9 Fullscreen TV Display Player (`/display`).
 
 ## Architecture
 
 - **Frontend**: React 19, Vite, TypeScript, Tailwind CSS v4, React Router, TanStack Query, React Hook Form, Zod, GSAP, Lucide React.
-- **Backend**: Node.js, Express.js, TypeScript, Drizzle ORM, Cloud SQL (PostgreSQL), Firebase Admin Auth, Multer, Sharp (WebP optimization), SVG Sanitization, Helmet, CORS, Rate Limiting.
+- **Backend**: Node.js, Express.js, TypeScript, Drizzle ORM, Supabase PostgreSQL (`pg` with TLS), `scrypt` + HMAC Bearer authentication, Multer, Sharp (WebP optimization), SVG Sanitization, Helmet, CORS, Rate Limiting.
 - **Offline TV Playback**: IndexedDB snapshot + pending log queue (`tv_ad_manager_offline_v1`) and Cache API (`tv-ad-media-v1`) with revision-based background synchronization.
+
+## Supabase Database Setup
+
+1. Create a Supabase project at [supabase.com](https://supabase.com).
+2. Copy your PostgreSQL connection string from **Project Settings -> Database -> Connection string** (Transaction Pooler port `6543` or Session/Direct URI).
+3. Set `SUPABASE_DB_URL` (or `DATABASE_URL`) in your environment / AI Studio **Settings -> Secrets** (never commit `.env`).
+4. Push the schema and seed initial data:
+   ```bash
+   npm run db:push   # Pushes src/db/schema.ts to Supabase PostgreSQL
+   npm run db:seed   # Optional manual seed (also runs automatically on boot when empty)
+   ```
+   Alternatively, paste `supabase/schema.sql` directly into the **Supabase SQL Editor** and start the server (`ensureDatabaseSeeded()` seeds default settings, brands, banner ads, and playlist automatically).
 
 ## REST API (`/api/v1`)
 
 ### Authentication & Profile
-- `GET /api/v1/auth/me` — Verify Firebase ID token and return admin profile
+- `GET /api/v1/auth/status` — Check whether first-run admin setup is required
+- `POST /api/v1/auth/setup` — One-time initial admin account setup
+- `POST /api/v1/auth/login` — Sign in with email and password
+- `POST /api/v1/auth/refresh` — Refresh short-lived access token
+- `GET /api/v1/auth/me` — Retrieve authenticated admin profile
 - `PUT /api/v1/auth/profile` — Update admin display name
+- `PUT /api/v1/auth/password` — Update admin password
 - `POST /api/v1/auth/logout` — Record sign-out audit event
 
-### Brands
-- `GET /api/v1/brands` — List active/inactive brands
-- `POST /api/v1/brands` — Create brand
-- `GET /api/v1/brands/:id` — Get brand details
-- `PUT /api/v1/brands/:id` — Update brand
-- `DELETE /api/v1/brands/:id` — Archive brand (protected against active ad references)
-
-### Advertisements
-- `GET /api/v1/advertisements` — List advertisements with brand, features, and colors
-- `POST /api/v1/advertisements` — Create advertisement (validates `offerPrice <= regularPrice`)
-- `GET /api/v1/advertisements/:id` — Get full advertisement
-- `PUT /api/v1/advertisements/:id` — Update advertisement and nested features/colors
-- `DELETE /api/v1/advertisements/:id` — Soft delete advertisement
-- `POST /api/v1/advertisements/:id/publish` — Publish advertisement
-- `POST /api/v1/advertisements/:id/unpublish` — Revert advertisement to draft
-- `POST /api/v1/advertisements/:id/duplicate` — Duplicate advertisement as draft
-
-### Playlist
-- `GET /api/v1/playlist` — Get active playlist and ordered items
-- `PUT /api/v1/playlist` — Save item order, toggles, and duration overrides
-- `POST /api/v1/playlist/publish` — Increment revision and publish to TV display
-- `GET /api/v1/playlist/active` — Get only enabled & published items
+### Brands, Advertisements & Playlist
+- `GET / POST / PUT / DELETE /api/v1/brands` — Partner brand catalog & auto-loaded logos
+- `GET / POST / PUT / DELETE /api/v1/advertisements` — Ad designer CRUD (`classic`, `modern`, `banner`) + `/publish`, `/unpublish`, `/duplicate`
+- `GET / PUT /api/v1/playlist`, `POST /api/v1/playlist/publish`, `GET /api/v1/playlist/active`
 
 ### Global Settings, Ticker & Media
 - `GET /api/v1/settings` / `PUT /api/v1/settings` — Company logo, idle screen, ticker styling
-- `GET /api/v1/ticker` / `POST /api/v1/ticker` / `PUT /api/v1/ticker/:id` / `DELETE /api/v1/ticker/:id`
+- `GET / POST / PUT / DELETE /api/v1/ticker`
 - `POST /api/v1/media/upload` — Upload image (Sharp WebP optimization or sanitized SVG)
 
 ### TV Display Player (`/display`)

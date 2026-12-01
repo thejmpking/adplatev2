@@ -15,6 +15,8 @@ import { playerRouter } from './backend/src/modules/player/player.routes.ts';
 import { playlistsRouter } from './backend/src/modules/playlists/playlists.routes.ts';
 import { settingsRouter } from './backend/src/modules/settings/settings.routes.ts';
 import { tickerRouter } from './backend/src/modules/ticker/ticker.routes.ts';
+import { databaseProvider } from './src/db/index.ts';
+import { ensureDatabaseSeeded } from './src/db/seed.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
@@ -75,7 +77,12 @@ async function startServer() {
 
   // Versioned REST API v1
   app.get('/api/v1/health', (_req, res) => {
-    res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() });
+    res.json({
+      success: true,
+      status: 'ok',
+      database: databaseProvider,
+      timestamp: new Date().toISOString(),
+    });
   });
 
   app.use('/api/v1/auth', authRouter);
@@ -155,8 +162,15 @@ export class ErrorOverlay extends HTMLElement {}
     });
   }
 
+  await ensureDatabaseSeeded().catch((err) => {
+    console.warn(
+      'Database auto-seed skipped (ensure schema is applied via `npm run db:push` or `supabase/schema.sql`):',
+      err instanceof Error ? err.message : err
+    );
+  });
+
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`TV Ad Manager server listening on http://0.0.0.0:${PORT}`);
+    console.log(`TV Ad Manager server listening on http://0.0.0.0:${PORT} (${databaseProvider})`);
   });
 }
 
