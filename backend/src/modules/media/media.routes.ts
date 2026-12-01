@@ -8,9 +8,6 @@ import { requireAdmin, requireAuth } from '../../middleware/auth.ts';
 import { sanitizeSvg } from '../../utils/sanitizeSvg.ts';
 
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
 
 const ALLOWED_MIMES = new Set([
   'image/png',
@@ -48,6 +45,7 @@ mediaRouter.post(
         return res.status(400).json({ success: false, error: 'No image file provided' });
       }
 
+      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
       const fileId = crypto.randomUUID();
 
       if (req.file.mimetype === 'image/svg+xml') {

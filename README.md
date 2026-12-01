@@ -58,3 +58,14 @@ npm run lint     # TypeScript type-check (tsc --noEmit)
 npm run build    # Build production frontend bundle to dist/
 npm run start    # Start production Express server on port 3000
 ```
+
+### Deploying to Vercel
+
+Vercel builds the Vite frontend and routes `/api/*` to the Express function in `api/index.ts`.
+
+1. In the project's Production environment, use the Supabase integration's `POSTGRES_URL`, or set `SUPABASE_DB_URL` to the Supabase **Transaction pooler** connection string (port `6543`). The app uses the first nonempty value in this order: `SUPABASE_DB_URL`, `DATABASE_URL`, `POSTGRES_URL`.
+2. Set stable, independent secrets for `JWT_SECRET` and `PLAYER_TOKEN_SECRET` so tokens work across function instances. For a new public deployment, set `ADMIN_EMAIL` and `ADMIN_PASSCODE` before going live to disable public first-run admin registration.
+3. Apply the app's schema using `supabase/schema.sql` in the Supabase SQL Editor, or run `npm run db:push` with your database connection configured locally. Run `npm run db:seed` locally if you want the initial demo catalog. The Vercel function does not seed on startup.
+4. Deploy the updated project, then open `/api/v1/auth/status` on the deployment. A working database connection and schema return JSON with `success: true`. For a server error, look for `Failed to check auth status` in the Vercel runtime logs.
+
+The existing media upload endpoint uses a writable local uploads directory. Vercel deployments need persistent object storage to support new uploads.

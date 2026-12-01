@@ -7,7 +7,7 @@ declare global {
 }
 
 const getSupabaseConnectionString = () =>
-  process.env.SUPABASE_DB_URL?.trim() || process.env.DATABASE_URL?.trim() || '';
+  process.env.SUPABASE_DB_URL?.trim() || process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim() || '';
 
 export const databaseProvider = getSupabaseConnectionString() ? 'supabase' : 'cloudsql-fallback';
 
@@ -42,7 +42,7 @@ function buildPoolConfig(): PoolConfig {
   }
 
   throw new Error(
-    'Database configuration missing. Set SUPABASE_DB_URL or DATABASE_URL in environment variables.'
+    'Database configuration missing. Set SUPABASE_DB_URL, DATABASE_URL, or POSTGRES_URL in environment variables.'
   );
 }
 
