@@ -11,6 +11,7 @@ export function GlobalSettingsPage() {
   const [form, setForm] = useState<Omit<GlobalSettings, 'id' | 'updatedAt'> | null>(null);
   const [newMessage, setNewMessage] = useState('');
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const { data: settings, error, isFetching, refetch } = useQuery({
@@ -63,12 +64,16 @@ export function GlobalSettingsPage() {
   });
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const file = e.currentTarget.files?.[0];
     if (!file || !form) return;
+    e.currentTarget.value = '';
+    setLogoUploadError(null);
     setUploadingLogo(true);
     try {
       const res = await adminApi.uploadMedia(file);
-      setForm({ ...form, companyLogoUrl: res.url });
+      setForm((current) => current && { ...current, companyLogoUrl: res.url });
+    } catch (error) {
+      setLogoUploadError(error instanceof Error ? error.message : 'Logo upload failed');
     } finally {
       setUploadingLogo(false);
     }
@@ -220,6 +225,7 @@ export function GlobalSettingsPage() {
                     type="file"
                     accept="image/png,image/jpeg,image/webp,image/svg+xml"
                     onChange={handleLogoUpload}
+                    disabled={uploadingLogo}
                     className="sr-only"
                   />
                 </label>
@@ -230,6 +236,7 @@ export function GlobalSettingsPage() {
                   className="flex-1 px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg"
                 />
               </div>
+              {logoUploadError && <p className="mt-2 text-xs text-red-700" role="alert">{logoUploadError}</p>}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

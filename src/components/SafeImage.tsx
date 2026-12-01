@@ -14,9 +14,9 @@ export function SafeImage({
   fallbackClassName = '',
   ...rest
 }: SafeImageProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSource, setFailedSource] = useState<string>();
 
-  if (!src || failed) {
+  if (!src || src === failedSource) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-slate-100 text-slate-400 border border-slate-200/70 ${fallbackClassName || className}`}
@@ -38,7 +38,7 @@ export function SafeImage({
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSource(src)}
       className={className}
       {...rest}
     />

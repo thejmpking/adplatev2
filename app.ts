@@ -9,6 +9,7 @@ import { advertisementsRouter } from './backend/src/modules/advertisements/adver
 import { brandsRouter } from './backend/src/modules/brands/brands.routes.ts';
 import { dashboardRouter } from './backend/src/modules/dashboard/dashboard.routes.ts';
 import { mediaRouter } from './backend/src/modules/media/media.routes.ts';
+import { UPLOADS_DIR } from './backend/src/modules/media/media.storage.ts';
 import { playerRouter } from './backend/src/modules/player/player.routes.ts';
 import { playlistsRouter } from './backend/src/modules/playlists/playlists.routes.ts';
 import { settingsRouter } from './backend/src/modules/settings/settings.routes.ts';
@@ -60,8 +61,7 @@ export function createApp() {
   app.use('/api/v1', apiLimiter);
 
   // Static media & asset directories
-  const uploadsDir = path.resolve(process.cwd(), 'uploads');
-  app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
+  app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
   app.use('/assets', express.static(path.resolve(process.cwd(), 'public/assets'), { maxAge: '7d' }));
   app.use('/src/assets', express.static(path.resolve(process.cwd(), 'src/assets'), { maxAge: '7d' }));
 

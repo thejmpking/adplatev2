@@ -60,6 +60,28 @@ async function tryRefreshSession(): Promise<boolean> {
   }
 }
 
+async function resizeMediaForUpload(file: File): Promise<File | null> {
+  if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) return null;
+
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1920 / bitmap.width, 1080 / bitmap.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+    const compressed = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.88));
+    if (!compressed || compressed.size >= file.size || compressed.size > 4 * 1024 * 1024) return null;
+
+    return new File([compressed], file.name, { type: compressed.type });
+  } finally {
+    bitmap.close();
+  }
+}
+
 async function apiRequest<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
   if (!inMemoryAccessToken) {
     throw new Error('Authentication required');
@@ -228,29 +250,33 @@ export const adminApi = {
   // Media Upload (Sharp WebP / SVG Sanitization)
   uploadMedia: async (file: File): Promise<{ url: string; mimeType: string; size: number }> => {
     if (!inMemoryAccessToken) throw new Error('Authentication required');
-    const formData = new FormData();
-    formData.append('file', file);
+    const upload = async (image: File) => {
+      const body = new FormData();
+      body.append('file', image);
 
-    let res = await fetch('/api/v1/media/upload', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${inMemoryAccessToken}` },
-      body: formData,
-    });
+      const send = () => fetch('/api/v1/media/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${inMemoryAccessToken}` },
+        body,
+      });
 
-    if (res.status === 401 && inMemoryRefreshToken) {
-      const refreshed = await tryRefreshSession();
-      if (refreshed && inMemoryAccessToken) {
-        res = await fetch('/api/v1/media/upload', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${inMemoryAccessToken}` },
-          body: formData,
-        });
+      const result = await send();
+      if (result.status === 401 && inMemoryRefreshToken && await tryRefreshSession()) {
+        return send();
       }
+      return result;
+    };
+
+    let res = await upload(file);
+    if (res.status === 413 && file.size <= 8 * 1024 * 1024) {
+      const resized = await resizeMediaForUpload(file).catch(() => null);
+      if (resized) res = await upload(resized);
     }
 
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.success) {
-      throw new Error(json.error || 'Media upload failed');
+      const fallback = res.status === 413 ? 'The image is too large. Try a smaller file.' : 'Media upload failed';
+      throw new Error(json.error || fallback);
     }
     return json.data;
   },

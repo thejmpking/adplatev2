@@ -68,4 +68,4 @@ Vercel builds the Vite frontend and routes `/api/*` to the Express function in `
 3. Apply the app's schema using `supabase/schema.sql` in the Supabase SQL Editor, or run `npm run db:push` with your database connection configured locally. Run `npm run db:seed` locally if you want the initial demo catalog. The Vercel function does not seed on startup.
 4. Deploy the updated project, then open `/api/v1/auth/status` on the deployment. A working database connection and schema return JSON with `success: true`. For a server error, look for `Failed to check auth status` in the Vercel runtime logs.
 
-The existing media upload endpoint uses a writable local uploads directory. Vercel deployments need persistent object storage to support new uploads.
+On Vercel, media uploads use the existing PostgreSQL connection. The app initializes its own adplate_media schema and stores optimized images there. Self-hosted instances store uploads in their local uploads directory. Vercel accepts files up to 4 MiB per upload. The browser attempts to shrink larger raster images within the 8 MiB application limit.
